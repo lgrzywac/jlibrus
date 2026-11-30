@@ -58,9 +58,9 @@ class SummaryRunTest {
         SummaryRun run = SummaryRun.scheduled(Frequency.DAILY, AT, ZONE, null);
 
         assertThat(run.retried().isSameRunAs(run)).isTrue();
-        assertThat(SummaryRun.scheduled(Frequency.WEEKLY, AT, ZONE, null).isSameRunAs(run)).isFalse();
-        assertThat(SummaryRun.scheduled(Frequency.DAILY, AT.plusSeconds(60), ZONE, null).isSameRunAs(run)).isFalse();
-        assertThat(SummaryRun.scheduled(Frequency.DAILY, AT, ZONE, AT.minusSeconds(60)).isSameRunAs(run)).isFalse();
+        assertThat(new SummaryRun(Frequency.WEEKLY, run.at(), run.since(), 1).isSameRunAs(run)).isFalse();
+        assertThat(new SummaryRun(Frequency.DAILY, run.at().plusSeconds(60), run.since(), 1).isSameRunAs(run)).isFalse();
+        assertThat(new SummaryRun(Frequency.DAILY, run.at(), run.since().plusSeconds(60), 1).isSameRunAs(run)).isFalse();
     }
 
     @Test
