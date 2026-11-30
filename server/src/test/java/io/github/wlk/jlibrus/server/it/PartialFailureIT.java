@@ -7,6 +7,7 @@ import io.github.wlk.jlibrus.server.domain.summary.Frequency;
 import io.github.wlk.jlibrus.server.domain.summary.SummaryRun;
 import io.github.wlk.jlibrus.server.librus.LibrusData;
 import io.github.wlk.jlibrus.server.persistence.DispatchRepository;
+import io.github.wlk.jlibrus.server.persistence.Jdbc;
 import io.github.wlk.jlibrus.server.persistence.SettingRepository;
 import io.github.wlk.jlibrus.server.persistence.SubscriptionRepository;
 import io.github.wlk.jlibrus.server.persistence.TimelineRepository;
@@ -30,6 +31,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
@@ -92,6 +94,9 @@ class PartialFailureIT {
     @Inject
     LibrusData data;
 
+    @Inject
+    Jdbc jdbc;
+
     private String cookie;
 
     @BeforeEach
@@ -124,6 +129,52 @@ class PartialFailureIT {
                 .post("/api/feeds").then().statusCode(200).extract().path("path");
 
         RestAssured.get(path).then().statusCode(503).header("Retry-After", equalTo("300"));
+    }
+
+    @Test
+    void attemptThatThrowsNeitherBlocksOtherFrequenciesNorRetriesForever() {
+        BreakableTimeline broken = new BreakableTimeline(jdbc);
+        SummaryService service = new SummaryService(subscriptionRepository, dispatches, broken, settings,
+                childService, sync, mailer, context);
+        subscribe("loop-weekly@example.pl", "weekly");
+        mailer.refuse("loop-weekly@example.pl");
+        service.sendDue(Frequency.WEEKLY, Instant.now(), false);
+        broken.broken = true;
+        try {
+            assertThatThrownBy(() -> service.sendDue(Frequency.DAILY, Instant.now(), false))
+                    .isInstanceOf(IllegalStateException.class);
+            mailer.accept("loop-weekly@example.pl");
+
+            service.retryPending();
+            assertThat(mailer.sentTo("loop-weekly@example.pl")).hasSize(1);
+
+            for (int retry = 2; retry < SummaryRun.MAX_ATTEMPTS; retry++) {
+                service.retryPending();
+            }
+            assertThat(settings.get("summary.daily.run")).isEmpty();
+
+            assertThatThrownBy(() -> service.sendDue(Frequency.DAILY)).isInstanceOf(IllegalStateException.class);
+            assertThat(settings.get("summary.daily.run")).isEmpty();
+        } finally {
+            broken.broken = false;
+        }
+    }
+
+    /** Timeline whose summary query fails while {@link #broken}, like a database that refuses reads. */
+    static final class BreakableTimeline extends TimelineRepository {
+        volatile boolean broken;
+
+        BreakableTimeline(Jdbc jdbc) {
+            super(jdbc);
+        }
+
+        @Override
+        public List<TimelineEntry> findNoticed(Instant from, Instant to) {
+            if (broken) {
+                throw new IllegalStateException("database refused the read");
+            }
+            return super.findNoticed(from, to);
+        }
     }
 
     @Test

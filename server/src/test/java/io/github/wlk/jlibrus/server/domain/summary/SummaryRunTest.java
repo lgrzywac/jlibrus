@@ -105,6 +105,16 @@ class SummaryRunTest {
     }
 
     @Test
+    void attemptThatThrowsIsRetriedUntilTheLastAttemptEvenPastIt() {
+        SummaryRun first = SummaryRun.scheduled(Frequency.DAILY, AT, ZONE, null);
+        SummaryRun once = SummaryRun.once(Frequency.DAILY, AT, ZONE, null);
+
+        assertThat(first.afterError()).isEqualTo(SummaryRun.Outcome.RETRY);
+        assertThat(once.afterError()).isEqualTo(SummaryRun.Outcome.INCOMPLETE);
+        assertThat(once.retried().afterError()).isEqualTo(SummaryRun.Outcome.INCOMPLETE);
+    }
+
+    @Test
     void storedRunReadsBackUnchanged() {
         SummaryRun run = SummaryRun.scheduled(Frequency.WEEKLY, AT, ZONE, AT.minus(5, ChronoUnit.DAYS)).retried();
 

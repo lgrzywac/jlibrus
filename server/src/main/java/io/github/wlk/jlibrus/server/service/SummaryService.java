@@ -97,12 +97,16 @@ public class SummaryService {
         sendDue(Frequency.MONTHLY, execution.getScheduledFireTime(), false);
     }
 
-    /** Attempts every stored, unfinished run once more. */
+    /** Attempts every stored, unfinished run once more; one frequency failing does not hold up the others. */
     @Scheduled(every = "${summary.retry-interval:30m}", delayed = "5m",
             concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
     public void retryPending() {
         for (Frequency frequency : Frequency.values()) {
-            retry(frequency);
+            try {
+                retry(frequency);
+            } catch (RuntimeException e) {
+                LOG.errorf(e, "%s summary retry failed", frequency);
+            }
         }
     }
 
@@ -127,8 +131,22 @@ public class SummaryService {
                 : SummaryRun.scheduled(frequency, at, context.zone(), until));
     }
 
+    /** Stores the run, then attempts it; a last attempt that throws ends the run instead of leaving it stored. */
     private int attempt(SummaryRun run) {
         settings.put(runKey(run.frequency()), run.encode());
+        try {
+            return attemptStored(run);
+        } catch (RuntimeException e) {
+            if (run.afterError() == SummaryRun.Outcome.INCOMPLETE) {
+                LOG.errorf("%s summaries for %s: attempt %d failed (%s); giving up, this period is not mailed",
+                        run.frequency(), run.window(context.zone()).periodKey(), run.attempt(), e.getMessage());
+                forget(run.frequency());
+            }
+            throw e;
+        }
+    }
+
+    private int attemptStored(SummaryRun run) {
         SummaryWindow window = run.window(context.zone());
         Context data = dataFor(run, window);
         if (run.postponedBy(data.degraded())) {
@@ -156,6 +174,10 @@ public class SummaryService {
                     deliveries.failed());
             case DONE -> LOG.infof("%s summaries for %s: %d sent", frequency, window.periodKey(), deliveries.sent());
         }
+        forget(frequency);
+    }
+
+    private void forget(Frequency frequency) {
         settings.remove(runKey(frequency));
         sentWith.remove(frequency);
     }

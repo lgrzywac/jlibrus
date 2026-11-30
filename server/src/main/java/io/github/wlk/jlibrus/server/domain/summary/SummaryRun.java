@@ -85,6 +85,14 @@ public record SummaryRun(Frequency frequency, Instant at, Instant since, int att
         return isLastAttempt() ? Outcome.INCOMPLETE : Outcome.RETRY;
     }
 
+    /**
+     * What happens to a run after an attempt that threw before it could finish: it is attempted again, unless that
+     * was its last attempt (also a single-attempt run, or one stored past its last attempt), which ends it.
+     */
+    public Outcome afterError() {
+        return isLastAttempt() ? Outcome.INCOMPLETE : Outcome.RETRY;
+    }
+
     /** The stored form: {@code <at> <since> <attempt>}. */
     public String encode() {
         return at + " " + since + " " + attempt;
