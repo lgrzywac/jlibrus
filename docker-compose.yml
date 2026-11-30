@@ -44,13 +44,27 @@ services:
       LIBRUS_ACCOUNT_3_LOGIN: ${LIBRUS_ACCOUNT_3_LOGIN:-}
       LIBRUS_ACCOUNT_3_PASSWORD: ${LIBRUS_ACCOUNT_3_PASSWORD:-}
       LIBRUS_ACCOUNT_3_NAME: ${LIBRUS_ACCOUNT_3_NAME:-}
-    ports:
-      - "${HTTP_PORT:-8080}:8080"
+    expose:
+      - "8080"
     volumes:
       - jlibrus-data:/data
     depends_on:
       postgres:
         condition: service_healthy
+
+  # TLS-terminating reverse proxy in front of jlibrus. Put your certs in ./nginx/certs
+  # (see nginx/certs/README.md) before starting this.
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      - jlibrus
 
   postgres:
     image: postgres:17-alpine

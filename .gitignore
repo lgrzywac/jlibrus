@@ -12,3 +12,6 @@ out/
 data/
 .env
 .claude/settings.local.json
+nginx/certs/*.pem
+nginx/certs/*.key
+nginx/certs/*.crt
