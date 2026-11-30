@@ -49,6 +49,11 @@ public record SummaryWindow(Instant newSince, Instant newUntil, LocalDate upcomi
 
     static final int MAX_CATCH_UP_PERIODS = 3;
 
+    /** Where "new" ends once this window was sent: its own end, or a later end already recorded. */
+    public Instant advance(Instant recordedUntil) {
+        return recordedUntil != null && recordedUntil.isAfter(newUntil) ? recordedUntil : newUntil;
+    }
+
     public boolean isNew(Instant noticedAt) {
         return !noticedAt.isBefore(newSince) && noticedAt.isBefore(newUntil);
     }

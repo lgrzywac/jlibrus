@@ -2,6 +2,7 @@ package io.github.wlk.jlibrus.server.domain.summary;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -48,6 +49,16 @@ class SummaryWindowTest {
         assertThat(window.upcomingFrom()).isEqualTo(LocalDate.of(2026, 11, 23));
         assertThat(window.upcomingTo()).isEqualTo(LocalDate.of(2026, 12, 22));
         assertThat(window.periodKey()).isEqualTo("2026-11");
+    }
+
+    @Test
+    void sendingAWindowNeverMovesTheRecordedEndBackwards() {
+        SummaryWindow window = SummaryWindow.of(Frequency.DAILY, NOW);
+        Instant later = NOW.plusMinutes(5).toInstant();
+
+        assertThat(window.advance(null)).isEqualTo(window.newUntil());
+        assertThat(window.advance(NOW.minusDays(1).toInstant())).isEqualTo(window.newUntil());
+        assertThat(window.advance(later)).isEqualTo(later);
     }
 
     @Test

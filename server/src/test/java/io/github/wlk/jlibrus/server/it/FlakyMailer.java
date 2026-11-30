@@ -17,6 +17,7 @@ public class FlakyMailer implements Mailer {
 
     private final Set<String> refused = ConcurrentHashMap.newKeySet();
     private final List<Mail> sent = new CopyOnWriteArrayList<>();
+    private final List<String> refusals = new CopyOnWriteArrayList<>();
 
     void refuse(String address) {
         refused.add(address);
@@ -24,6 +25,11 @@ public class FlakyMailer implements Mailer {
 
     void accept(String address) {
         refused.remove(address);
+    }
+
+    /** How many mails to {@code address} the server refused. */
+    long refusals(String address) {
+        return refusals.stream().filter(address::equals).count();
     }
 
     List<Mail> sentTo(String address) {
@@ -34,6 +40,7 @@ public class FlakyMailer implements Mailer {
     public void send(Mail... mails) {
         for (Mail mail : mails) {
             if (mail.getTo().stream().anyMatch(refused::contains)) {
+                refusals.addAll(mail.getTo());
                 throw new IllegalStateException("SMTP server refused " + mail.getTo());
             }
             sent.add(mail);

@@ -1,7 +1,18 @@
 package io.github.wlk.jlibrus.server.it;
 
+import io.github.wlk.jlibrus.server.config.AppContext;
+import io.github.wlk.jlibrus.server.domain.EntryType;
+import io.github.wlk.jlibrus.server.domain.TimelineEntry;
 import io.github.wlk.jlibrus.server.domain.summary.Frequency;
+import io.github.wlk.jlibrus.server.domain.summary.SummaryRun;
+import io.github.wlk.jlibrus.server.librus.LibrusData;
+import io.github.wlk.jlibrus.server.persistence.DispatchRepository;
+import io.github.wlk.jlibrus.server.persistence.SettingRepository;
+import io.github.wlk.jlibrus.server.persistence.SubscriptionRepository;
+import io.github.wlk.jlibrus.server.persistence.TimelineRepository;
+import io.github.wlk.jlibrus.server.service.ChildService;
 import io.github.wlk.jlibrus.server.service.SummaryService;
+import io.github.wlk.jlibrus.server.service.SyncService;
 import io.quarkus.mailer.Mail;
 import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
@@ -12,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +37,7 @@ import static org.hamcrest.Matchers.nullValue;
 /**
  * One part failing must not take the rest down: a child whose Librus login no longer works, or one subscriber whose
  * mail server refuses a summary. Runs in its own application so the failing account's login backoff stays here.
+ * Each summary test uses its own frequency, because where the last run ended is kept per frequency.
  */
 @QuarkusTest
 @QuarkusTestResource(MockLibrusResource.class)
@@ -52,6 +65,30 @@ class PartialFailureIT {
     @Inject
     FlakyMailer mailer;
 
+    @Inject
+    TimelineRepository timeline;
+
+    @Inject
+    SubscriptionRepository subscriptionRepository;
+
+    @Inject
+    DispatchRepository dispatches;
+
+    @Inject
+    SettingRepository settings;
+
+    @Inject
+    ChildService childService;
+
+    @Inject
+    SyncService sync;
+
+    @Inject
+    AppContext context;
+
+    @Inject
+    LibrusData data;
+
     private String cookie;
 
     @BeforeEach
@@ -69,15 +106,22 @@ class PartialFailureIT {
     }
 
     @Test
-    void refusedSummaryIsRetriedForTheSamePeriodWithoutRepeatingTheOthers() {
-        subscribe("retry-ok@example.pl");
-        subscribe("retry-refused@example.pl");
+    void refusedSummaryIsRetriedWithTheSameContentWithoutRepeatingTheOthers() {
+        subscribe("retry-ok@example.pl", "weekly");
+        subscribe("retry-refused@example.pl", "weekly");
         mailer.refuse("retry-refused@example.pl");
 
         assertThat(summaries.sendDue(Frequency.WEEKLY, Instant.now(), false)).isEqualTo(1);
         assertThat(mailer.sentTo("retry-refused@example.pl")).isEmpty();
 
         mailer.accept("retry-refused@example.pl");
+        librusOutage(true);
+        try {
+            summaries.retryPending();
+            assertThat(mailer.sentTo("retry-refused@example.pl")).hasSize(1);
+        } finally {
+            librusOutage(false);
+        }
         summaries.retryPending();
 
         List<Mail> delivered = mailer.sentTo("retry-ok@example.pl");
@@ -87,10 +131,66 @@ class PartialFailureIT {
         assertThat(retried.getFirst().getHtml()).isEqualTo(delivered.getFirst().getHtml());
     }
 
-    private void subscribe(String email) {
+    @Test
+    void nextRunAfterARefusedOneStartsWhereThatOneEnded() {
+        subscribe("daily-ok@example.pl", "daily");
+        subscribe("daily-refused@example.pl", "daily");
+        Instant first = Instant.now().minus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
+        summaries.sendDue(Frequency.DAILY, first, false);
+
+        notice("Daily one", first.plus(1, ChronoUnit.HOURS));
+        mailer.refuse("daily-refused@example.pl");
+        summaries.sendDue(Frequency.DAILY, first.plus(1, ChronoUnit.DAYS), false);
+        notice("Daily two", first.plus(25, ChronoUnit.HOURS));
+        mailer.accept("daily-refused@example.pl");
+        summaries.sendDue(Frequency.DAILY, first.plus(2, ChronoUnit.DAYS), false);
+        summaries.retryPending();
+
+        assertThat(mentions("daily-ok@example.pl", "Daily one")).isEqualTo(1);
+        assertThat(mentions("daily-ok@example.pl", "Daily two")).isEqualTo(1);
+        assertThat(mentions("daily-refused@example.pl", "Daily two")).isEqualTo(1);
+    }
+
+    @Test
+    void pendingRunSurvivesARestartAndStopsAfterItsLastAttempt() {
+        subscribe("monthly-refused@example.pl", "monthly");
+        notice("Monthly one", Instant.now().minus(1, ChronoUnit.HOURS));
+        mailer.refuse("monthly-refused@example.pl");
+        summaries.sendDue(Frequency.MONTHLY, Instant.now(), false);
+
+        SummaryService restarted = new SummaryService(subscriptionRepository, dispatches, timeline, settings,
+                childService, sync, mailer, context);
+        for (int retry = 1; retry < SummaryRun.MAX_ATTEMPTS; retry++) {
+            restarted.retryPending();
+        }
+        mailer.accept("monthly-refused@example.pl");
+        restarted.retryPending();
+
+        assertThat(mailer.refusals("monthly-refused@example.pl")).isEqualTo(SummaryRun.MAX_ATTEMPTS);
+        assertThat(mailer.sentTo("monthly-refused@example.pl")).isEmpty();
+    }
+
+    private void subscribe(String email, String frequency) {
         Session.as(cookie).contentType("application/json")
-                .body(Map.of("email", email, "frequencies", List.of("weekly"),
+                .body(Map.of("email", email, "frequencies", List.of(frequency),
                         "types", List.of("GRADE", "EVENT", "HOMEWORK", "LESSON", "TIMETABLE_CHANGE"), "childIds", List.of()))
                 .post("/api/subscriptions").then().statusCode(200);
+    }
+
+    private void notice(String title, Instant noticedAt) {
+        timeline.insertNew(List.of(new TimelineEntry("1234567u", "GRADE:it-" + title, EntryType.GRADE, title,
+                null, null, null, null, null, noticedAt)));
+    }
+
+    private long mentions(String address, String title) {
+        return mailer.sentTo(address).stream().filter(mail -> mail.getHtml().contains(title)).count();
+    }
+
+    private void librusOutage(boolean down) {
+        MockLibrusResource.mock().state().setOutage(down);
+        if (down) {
+            MockLibrusResource.mock().state().expireSynergiaSessions();
+            data.forgetEverything();
+        }
     }
 }
