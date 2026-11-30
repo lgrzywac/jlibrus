@@ -8,14 +8,16 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * One run of a frequency's summaries, repeated unchanged until it is finished. Every attempt has the same window
- * and period key, so subscribers already mailed stay blocked by their claims and the rest get what they got.
+ * One run of a frequency's summaries, attempted until it is finished. Once an attempt has delivered, every later
+ * attempt has the same window and period key, so subscribers already mailed stay blocked by their claims and the
+ * rest get what they got. Before that (the run was postponed) a retry moves the run to the retry instant.
  *
- * @param at      the minute the run fired; fixes the period key and the "upcoming" days
- * @param since   where its "new" entries start (where the previous run ended)
- * @param attempt 1 for the first attempt; the run stops after {@link #MAX_ATTEMPTS}
+ * @param at        the minute the run fired (or was last moved to); fixes the period key and the "upcoming" days
+ * @param since     where its "new" entries start (where the previous run ended)
+ * @param attempt   1 for the first attempt; the run stops after {@link #MAX_ATTEMPTS}
+ * @param delivered whether an attempt got as far as delivering, which fixes the window
  */
-public record SummaryRun(Frequency frequency, Instant at, Instant since, int attempt) {
+public record SummaryRun(Frequency frequency, Instant at, Instant since, int attempt, boolean delivered) {
 
     /** A scheduled run is tried once and retried up to six times. */
     public static final int MAX_ATTEMPTS = 7;
@@ -39,6 +41,11 @@ public record SummaryRun(Frequency frequency, Instant at, Instant since, int att
         }
     }
 
+    /** A run that has not delivered yet. */
+    public SummaryRun(Frequency frequency, Instant at, Instant since, int attempt) {
+        this(frequency, at, since, attempt, false);
+    }
+
     /** The first attempt of a run fired {@code at}, continuing from {@code previousUntil} (may be {@code null}). */
     public static SummaryRun scheduled(Frequency frequency, Instant at, ZoneId zone, Instant previousUntil) {
         return start(frequency, at, zone, previousUntil, 1);
@@ -55,8 +62,28 @@ public record SummaryRun(Frequency frequency, Instant at, Instant since, int att
         return new SummaryRun(frequency, minute, since, attempt);
     }
 
+    /** The next attempt with the same window. */
     public SummaryRun retried() {
-        return new SummaryRun(frequency, at, since, attempt + 1);
+        return new SummaryRun(frequency, at, since, attempt + 1, delivered);
+    }
+
+    /**
+     * The next attempt, made at {@code now}. A run that has not delivered to anyone (it was postponed while Librus
+     * data was incomplete) moves to {@code now}, so it includes what was noticed meanwhile, typically the entries
+     * the outage held back; a run that delivered keeps its window. A move that would change the period is not made.
+     */
+    public SummaryRun retriedAt(Instant now, ZoneId zone) {
+        Instant minute = now.truncatedTo(ChronoUnit.MINUTES);
+        if (delivered || !minute.isAfter(at)) {
+            return retried();
+        }
+        SummaryRun moved = new SummaryRun(frequency, minute, since, attempt + 1, false);
+        return moved.window(zone).periodKey().equals(window(zone).periodKey()) ? moved : retried();
+    }
+
+    /** This run once an attempt delivers: from then on its window stays fixed. */
+    public SummaryRun delivering() {
+        return new SummaryRun(frequency, at, since, attempt, true);
     }
 
     /** Whether {@code other} is an attempt of this run (same frequency, instant and window start). */
@@ -93,20 +120,20 @@ public record SummaryRun(Frequency frequency, Instant at, Instant since, int att
         return isLastAttempt() ? Outcome.INCOMPLETE : Outcome.RETRY;
     }
 
-    /** The stored form: {@code <at> <since> <attempt>}. */
+    /** The stored form: {@code <at> <since> <attempt> <delivered>}. */
     public String encode() {
-        return at + " " + since + " " + attempt;
+        return at + " " + since + " " + attempt + " " + delivered;
     }
 
     /** Reads a stored run back; a value that is not one reads as none. */
     public static Optional<SummaryRun> decode(Frequency frequency, String stored) {
         String[] parts = stored.strip().split(" ", -1);
-        if (parts.length != 3) {
+        if (parts.length != 4 || !"true".equals(parts[3]) && !"false".equals(parts[3])) {
             return Optional.empty();
         }
         try {
             return Optional.of(new SummaryRun(frequency, Instant.parse(parts[0]), Instant.parse(parts[1]),
-                    Integer.parseInt(parts[2])));
+                    Integer.parseInt(parts[2]), "true".equals(parts[3])));
         } catch (DateTimeParseException | IllegalArgumentException e) {
             return Optional.empty();
         }

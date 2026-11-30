@@ -226,6 +226,24 @@ class PartialFailureIT {
     }
 
     @Test
+    void postponedRunPicksUpWhatTheOutageHeldBack() {
+        subscribe("postponed@example.pl", "daily");
+        settings.remove("summary.daily.until");
+        Instant firedAt = Instant.now().truncatedTo(ChronoUnit.MINUTES).minus(1, ChronoUnit.MINUTES);
+        librusOutage(true);
+        try {
+            assertThat(summaries.sendDue(Frequency.DAILY, firedAt, false)).isZero();
+        } finally {
+            librusOutage(false);
+        }
+        notice("Held back by the outage", firedAt.plusSeconds(30));
+
+        summaries.retryPending();
+
+        assertThat(mentions("postponed@example.pl", "Held back by the outage")).isEqualTo(1);
+    }
+
+    @Test
     void pendingRunSurvivesARestartAndStopsAfterItsLastAttempt() {
         subscribe("monthly-refused@example.pl", "monthly");
         notice("Monthly one", Instant.now().minus(1, ChronoUnit.HOURS));

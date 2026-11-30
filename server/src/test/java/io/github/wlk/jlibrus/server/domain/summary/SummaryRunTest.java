@@ -115,10 +115,45 @@ class SummaryRunTest {
     }
 
     @Test
+    void postponedRunMovesToTheRetryInstantWithinItsPeriod() {
+        SummaryRun postponed = SummaryRun.scheduled(Frequency.DAILY, AT, ZONE, AT.minus(1, ChronoUnit.DAYS));
+
+        SummaryRun retry = postponed.retriedAt(AT.plus(30, ChronoUnit.MINUTES).plusSeconds(9), ZONE);
+
+        assertThat(retry.at()).isEqualTo(AT.plus(30, ChronoUnit.MINUTES));
+        assertThat(retry.since()).isEqualTo(postponed.since());
+        assertThat(retry.attempt()).isEqualTo(2);
+        assertThat(retry.delivered()).isFalse();
+        assertThat(retry.window(ZONE).periodKey()).isEqualTo(postponed.window(ZONE).periodKey());
+        assertThat(retry.window(ZONE).newUntil()).isEqualTo(AT.plus(30, ChronoUnit.MINUTES));
+    }
+
+    @Test
+    void runThatDeliveredKeepsItsWindowOnRetry() {
+        SummaryRun delivered = SummaryRun.scheduled(Frequency.DAILY, AT, ZONE, null).delivering();
+
+        SummaryRun retry = delivered.retriedAt(AT.plus(30, ChronoUnit.MINUTES), ZONE);
+
+        assertThat(retry).isEqualTo(new SummaryRun(Frequency.DAILY, delivered.at(), delivered.since(), 2, true));
+    }
+
+    @Test
+    void postponedRunStaysPutWhenTheRetryWouldChangeItsPeriodOrIsNotLater() {
+        SummaryRun lateEvening = SummaryRun.scheduled(Frequency.DAILY,
+                ZonedDateTime.of(2026, 11, 23, 23, 50, 0, 0, ZONE).toInstant(), ZONE, null);
+
+        assertThat(lateEvening.retriedAt(lateEvening.at().plus(30, ChronoUnit.MINUTES), ZONE))
+                .isEqualTo(lateEvening.retried());
+        assertThat(lateEvening.retriedAt(lateEvening.at().minus(5, ChronoUnit.MINUTES), ZONE))
+                .isEqualTo(lateEvening.retried());
+    }
+
+    @Test
     void storedRunReadsBackUnchanged() {
         SummaryRun run = SummaryRun.scheduled(Frequency.WEEKLY, AT, ZONE, AT.minus(5, ChronoUnit.DAYS)).retried();
 
         assertThat(SummaryRun.decode(Frequency.WEEKLY, run.encode())).contains(run);
+        assertThat(SummaryRun.decode(Frequency.WEEKLY, run.delivering().encode())).contains(run.delivering());
     }
 
     @Test
@@ -127,8 +162,10 @@ class SummaryRunTest {
         assertThat(SummaryRun.decode(Frequency.DAILY, "garbage")).isEmpty();
         assertThat(SummaryRun.decode(Frequency.DAILY, AT + " " + AT)).isEmpty();
         assertThat(SummaryRun.decode(Frequency.DAILY, AT + " " + AT + " x")).isEmpty();
-        assertThat(SummaryRun.decode(Frequency.DAILY, AT + " " + AT + " 0")).isEmpty();
-        assertThat(SummaryRun.decode(Frequency.DAILY, "yesterday " + AT + " 1")).isEmpty();
+        assertThat(SummaryRun.decode(Frequency.DAILY, AT + " " + AT + " 1")).isEmpty();
+        assertThat(SummaryRun.decode(Frequency.DAILY, AT + " " + AT + " 0 false")).isEmpty();
+        assertThat(SummaryRun.decode(Frequency.DAILY, AT + " " + AT + " 1 maybe")).isEmpty();
+        assertThat(SummaryRun.decode(Frequency.DAILY, "yesterday " + AT + " 1 false")).isEmpty();
     }
 
     @Test

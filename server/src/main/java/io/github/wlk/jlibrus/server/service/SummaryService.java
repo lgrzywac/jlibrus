@@ -37,9 +37,11 @@ import java.util.Optional;
  *   <li>Each (subscription, frequency, period) is claimed in the database before sending, so a repeated tick or a
  *   restart never mails twice; a failed send releases the claim.</li>
  *   <li>A run is stored before it sends anything, and a run that is not finished is attempted again every
- *   {@code summary.retry-interval} with the same window (see {@link SummaryRun}), also after a restart: while
- *   Librus data is incomplete it sends nothing, and when some deliveries failed only those subscribers are mailed,
- *   with the data the others got. After {@link SummaryRun#MAX_ATTEMPTS} it sends what it has and stops.</li>
+ *   {@code summary.retry-interval} (see {@link SummaryRun}), also after a restart: while Librus data is incomplete
+ *   it sends nothing and each retry moves it to the retry instant within its period, so it includes what the
+ *   outage held back; once it delivered, its window is fixed and only subscribers whose delivery failed are
+ *   mailed, with the data the others got. After {@link SummaryRun#MAX_ATTEMPTS} it sends what it has and
+ *   stops.</li>
  *   <li>"New" starts where the previous run of the same frequency ended. That end moves as soon as a run sends,
  *   so the next run never repeats its entries, even when it starts before a retry finished.</li>
  * </ul>
@@ -111,7 +113,8 @@ public class SummaryService {
     }
 
     private synchronized void retry(Frequency frequency) {
-        pending(frequency).map(SummaryRun::retried).ifPresent(this::attempt);
+        pending(frequency).map(run -> run.retriedAt(context.clock().instant(), context.zone()))
+                .ifPresent(this::attempt);
     }
 
     /** Sends the summary of {@code frequency} now, in a single attempt; returns how many were mailed. */
@@ -154,9 +157,11 @@ public class SummaryService {
                     window.periodKey());
             return 0;
         }
+        SummaryRun delivering = run.delivering();
+        settings.put(runKey(run.frequency()), delivering.encode());
         settings.put(untilKey(run.frequency()), window.advance(until(run.frequency()).orElse(null)).toString());
         Deliveries deliveries = deliverDue(run.frequency(), window, data);
-        finish(run, window, data, deliveries);
+        finish(delivering, window, data, deliveries);
         return deliveries.sent();
     }
 
