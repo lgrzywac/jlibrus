@@ -36,7 +36,7 @@ public final class MessagesClient {
 
     public MessagePage list(Mailbox mailbox, int page, int limit) {
         int safePage = Math.max(1, page);
-        int safeLimit = Math.clamp(limit, 1, 50);
+        int safeLimit = Math.max(1, Math.min(50, limit));
         JsonNode root = read("/" + mailbox.path() + "/messages?page=" + safePage + "&limit=" + safeLimit);
         return MessageParser.page(root, mailbox, safePage, safeLimit);
     }

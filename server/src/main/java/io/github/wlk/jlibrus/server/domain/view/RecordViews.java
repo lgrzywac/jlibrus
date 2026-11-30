@@ -21,10 +21,7 @@ import io.github.wlk.jlibrus.server.domain.student.Directory;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.Comparator;
-import java.util.EnumMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /** Display records for attendance, timetable, agenda, homework, notes and announcements. */
 public final class RecordViews {
@@ -121,13 +118,15 @@ public final class RecordViews {
     }
 
     public static AgendaView agenda(AgendaItem item) {
-        return switch (item.when()) {
-            case When.AllDay allDay -> new AgendaView(item.uid(), item.type(), item.title(), item.detail(), item.subject(),
+        if (Objects.requireNonNull(item.when()) instanceof When.AllDay allDay) {
+            return new AgendaView(item.uid(), item.type(), item.title(), item.detail(), item.subject(),
                     item.location(), allDay.from(), allDay.toInclusive(), null, null, true);
-            case When.Timed timed -> new AgendaView(item.uid(), item.type(), item.title(), item.detail(), item.subject(),
+        } else if (item.when() instanceof When.Timed timed) {
+            return new AgendaView(item.uid(), item.type(), item.title(), item.detail(), item.subject(),
                     item.location(), timed.start().toLocalDate(), timed.end().toLocalDate(),
                     timed.start().toLocalTime(), timed.end().toLocalTime(), false);
-        };
+        }
+        throw new IllegalArgumentException();
     }
 
     public static List<HomeworkView> homework(Directory directory, List<Homework> homework) {

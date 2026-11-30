@@ -20,14 +20,17 @@ public class ErrorMapper {
     @ServerExceptionMapper
     public Response librus(LibrusException e) {
         LOG.warnf("Librus call failed: %s", e.getMessage());
-        return switch (e) {
-            case LibrusException.InvalidCredentials invalid -> error(502, "librus_credentials", invalid.getMessage());
-            case LibrusException.CaptchaRequired captcha -> error(502, "librus_captcha", captcha.getMessage());
-            case LibrusException.ModuleUnavailable module -> error(404, "librus_module_unavailable", module.getMessage());
-            case LibrusException.ServiceUnavailable down -> Response.fromResponse(
+        if (e instanceof LibrusException.InvalidCredentials invalid) {
+            return error(502, "librus_credentials", invalid.getMessage());
+        } else if (e instanceof LibrusException.CaptchaRequired captcha) {
+            return error(502, "librus_captcha", captcha.getMessage());
+        } else if (e instanceof LibrusException.ModuleUnavailable module) {
+            return error(404, "librus_module_unavailable", module.getMessage());
+        } else if (e instanceof LibrusException.ServiceUnavailable down) {
+            return Response.fromResponse(
                     error(503, "librus_unavailable", down.getMessage())).header("Retry-After", RETRY_AFTER_SECONDS).build();
-            default -> error(502, "librus_error", e.getMessage());
-        };
+        }
+        return error(502, "librus_error", e.getMessage());
     }
 
     @ServerExceptionMapper

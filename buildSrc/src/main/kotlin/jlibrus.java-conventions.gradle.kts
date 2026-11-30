@@ -8,10 +8,10 @@ plugins {
 
 val catalog = extensions.getByType<VersionCatalogsExtension>().named("libs")
 
-// Builds run on any JDK >= 21; bytecode always targets Java 21 so the library stays widely reusable.
+// Builds run on any JDK >= 17; bytecode always targets Java 17 so the library stays widely reusable.
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
-    options.release.set(21)
+    options.release.set(17)
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Xlint:-processing", "-Xlint:-serial", "-Xlint:-classfile", "-parameters"))
 }
 

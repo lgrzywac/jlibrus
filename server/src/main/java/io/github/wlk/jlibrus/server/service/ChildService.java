@@ -179,7 +179,7 @@ public class ChildService {
     }
 
     public List<TimelineEntry> timeline(String id, int limit) {
-        return timeline.findRecent(id, Math.clamp(limit, 1, 500));
+        return timeline.findRecent(id, Math.max(1, Math.min(limit, 500)));
     }
 
     private static LocalDate monday(LocalDate day) {

@@ -7,6 +7,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /** Serialises {@link CalendarItem}s to RFC 5545 iCalendar text. */
@@ -55,15 +56,12 @@ public final class ICalendarWriter {
     }
 
     private void writeTiming(StringBuilder out, When when) {
-        switch (when) {
-            case When.AllDay allDay -> {
-                line(out, "DTSTART;VALUE=DATE:" + DATE.format(allDay.from()));
-                line(out, "DTEND;VALUE=DATE:" + DATE.format(allDay.toInclusive().plusDays(1)));
-            }
-            case When.Timed timed -> {
-                line(out, "DTSTART:" + utc(timed.start()));
-                line(out, "DTEND:" + utc(timed.end()));
-            }
+        if (Objects.requireNonNull(when) instanceof When.AllDay allDay) {
+            line(out, "DTSTART;VALUE=DATE:" + DATE.format(allDay.from()));
+            line(out, "DTEND;VALUE=DATE:" + DATE.format(allDay.toInclusive().plusDays(1)));
+        } else if (when instanceof When.Timed timed) {
+            line(out, "DTSTART:" + utc(timed.start()));
+            line(out, "DTEND:" + utc(timed.end()));
         }
     }
 

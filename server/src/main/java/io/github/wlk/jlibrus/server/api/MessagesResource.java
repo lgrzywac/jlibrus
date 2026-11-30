@@ -51,7 +51,7 @@ public class MessagesResource {
     @GET
     public MessagePage list(@PathParam("id") String id, @QueryParam("mailbox") @DefaultValue("inbox") String mailbox,
                             @QueryParam("page") @DefaultValue("1") int page) {
-        return data.messages(id, mailbox(mailbox), Math.clamp(page, 1, 1000));
+        return data.messages(id, mailbox(mailbox), Math.max(1, Math.min(page, 1000)));
     }
 
     @GET

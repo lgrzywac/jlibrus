@@ -6,10 +6,7 @@ import io.github.wlk.jlibrus.server.domain.TimelineEntry;
 import io.github.wlk.jlibrus.server.domain.ical.When;
 
 import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /** Renders a {@link Summary} as an e-mail subject, HTML body (inline styles) and plain-text body. */
@@ -93,13 +90,15 @@ public final class SummaryRenderer {
     }
 
     static String when(When when, Locale locale) {
-        return switch (when) {
-            case When.AllDay allDay -> allDay.from().equals(allDay.toInclusive())
+        if (Objects.requireNonNull(when) instanceof When.AllDay allDay) {
+            return allDay.from().equals(allDay.toInclusive())
                     ? DAY.withLocale(locale).format(allDay.from()) + ", " + Texts.get("allDay", locale)
                     : DAY.withLocale(locale).format(allDay.from()) + " – " + DAY.withLocale(locale).format(allDay.toInclusive());
-            case When.Timed timed -> DAY.withLocale(locale).format(timed.start()) + " " + TIME.format(timed.start())
+        } else if (when instanceof When.Timed timed) {
+            return DAY.withLocale(locale).format(timed.start()) + " " + TIME.format(timed.start())
                     + "–" + TIME.format(timed.end());
-        };
+        }
+        throw new IllegalArgumentException();
     }
 
     static String escape(String text) {
