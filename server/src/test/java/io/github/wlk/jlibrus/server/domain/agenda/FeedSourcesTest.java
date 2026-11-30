@@ -1,5 +1,6 @@
 package io.github.wlk.jlibrus.server.domain.agenda;
 
+import io.github.wlk.jlibrus.client.LibrusException;
 import io.github.wlk.jlibrus.server.domain.agenda.FeedSources.Failed;
 import io.github.wlk.jlibrus.server.domain.agenda.FeedSources.Read;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,15 @@ class FeedSourcesTest {
     @Test
     void feedWhoseEveryChildFailsForGoodIsNotDrawnEmpty() {
         assertThat(FeedSources.usable(List.of(ZOSIA_FOR_GOOD))).isEmpty();
+    }
+
+    @Test
+    void onlyRejectedLoginsAndCaptchasLeaveAChildOut() {
+        assertThat(FeedSources.failed("x", new LibrusException.InvalidCredentials("wrong")))
+                .isEqualTo(new Failed("x", false, "wrong"));
+        assertThat(FeedSources.failed("x", new LibrusException.CaptchaRequired("captcha")).temporary()).isFalse();
+        assertThat(FeedSources.failed("x", new LibrusException.ModuleUnavailable("403 on Grades")).temporary()).isTrue();
+        assertThat(FeedSources.failed("x", new LibrusException.ServiceUnavailable("maintenance")).temporary()).isTrue();
     }
 
     @Test

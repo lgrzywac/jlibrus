@@ -1,5 +1,7 @@
 package io.github.wlk.jlibrus.server.domain.agenda;
 
+import io.github.wlk.jlibrus.client.LibrusException;
+
 import java.util.List;
 import java.util.Optional;
 
@@ -23,13 +25,25 @@ public final class FeedSources {
     /**
      * A child whose agenda could not be read.
      *
-     * @param temporary whether Librus may answer again by itself (outage, timeout), as opposed to a failure that
-     *                  lasts until someone acts (changed password, captcha, module switched off)
+     * @param temporary whether Librus may answer again by itself, as opposed to a failure that lasts until someone
+     *                  acts (see {@link #failed})
      */
     public record Failed(String childId, boolean temporary, String reason) implements Source {
     }
 
     private FeedSources() {
+    }
+
+    /**
+     * The child whose agenda failed with {@code failure}. Only a rejected login or a captcha certainly lasts until
+     * someone acts; anything else counts as temporary, including a module answering 401/403/404 (a proxy, a rate
+     * limiter or a Librus deploy can cause that), because leaving a child out deletes its events from every
+     * subscribed calendar.
+     */
+    public static Failed failed(String childId, LibrusException failure) {
+        boolean lasting = failure instanceof LibrusException.InvalidCredentials
+                || failure instanceof LibrusException.CaptchaRequired;
+        return new Failed(childId, !lasting, failure.getMessage());
     }
 
     /**

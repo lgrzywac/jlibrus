@@ -146,7 +146,7 @@ public class FeedService {
                     today.plusDays(DAYS_AHEAD)));
         } catch (LibrusException e) {
             LOG.warnf("Calendar feeds cannot read %s: %s", childId, e.getMessage());
-            return new Failed(childId, SyncService.isTransient(e), e.getMessage());
+            return FeedSources.failed(childId, e);
         }
     }
 
