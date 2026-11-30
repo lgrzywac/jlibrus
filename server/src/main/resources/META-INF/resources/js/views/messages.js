@@ -58,11 +58,12 @@ async function renderMessage(container, mailbox, id) {
       mailbox === 'inbox' && m.replyAllowed && m.senderAccountId
         ? h('p', {}, h('button', { on: { click: () => go(`messages/compose/${m.id}`) } }, t('reply')))
         : null));
-  sessionStorage.setItem('jlibrus.reply', JSON.stringify({ id: m.id, to: m.senderAccountId, name: m.senderName, topic: m.topic }));
 }
 
+// A reply is built from the message it answers, read from the current child's inbox (the server caches it), so it
+// can only address that message's sender - whichever message view rendered last.
 async function renderCompose(container, replyToId) {
-  const reply = replyToId ? JSON.parse(sessionStorage.getItem('jlibrus.reply') || 'null') : null;
+  const reply = replyToId ? await api.get(childPath(`/messages/inbox/${encodeURIComponent(replyToId)}`)) : null;
   const recipients = reply ? [] : await api.get(childPath('/messages/recipients'));
   const select = reply ? null : h('select', { id: 'recipients', multiple: true, size: 8, required: true },
     groupOptions(recipients));
@@ -72,7 +73,7 @@ async function renderCompose(container, replyToId) {
 
   function onSubmit(event) {
     event.preventDefault();
-    const ids = reply ? [reply.to] : [...select.selectedOptions].map((o) => o.value);
+    const ids = reply ? [reply.senderAccountId] : [...select.selectedOptions].map((o) => o.value);
     action(submit, async () => {
       await api.post(childPath('/messages'), { recipientIds: ids, topic: topic.value, text: text.value, replyToId: reply ? reply.id : null });
       toast(t('sent'));
@@ -84,7 +85,7 @@ async function renderCompose(container, replyToId) {
     h('p', {}, h('a', { href: '#/messages' }, t('back'))),
     h('form', { class: 'card', on: { submit: onSubmit } },
       h('h1', {}, reply ? t('reply') : t('compose')),
-      reply ? h('p', {}, `${t('to')}: ${reply.name}`) : [h('label', { for: 'recipients' }, t('recipients')), select],
+      reply ? h('p', {}, `${t('to')}: ${reply.senderName || '—'}`) : [h('label', { for: 'recipients' }, t('recipients')), select],
       h('label', { for: 'topic' }, t('topic')), topic,
       h('label', { for: 'text' }, t('text')), text,
       h('p', {}, submit)));
