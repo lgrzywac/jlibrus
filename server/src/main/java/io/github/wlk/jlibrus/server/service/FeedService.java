@@ -116,18 +116,35 @@ public class FeedService {
     }
 
     private String render(CalendarFeed feed) {
-        LocalDate today = context.today();
         Map<String, String> names = childService.names();
         boolean several = names.keySet().stream().filter(feed::includesChild).count() > 1;
         List<CalendarItem> items = new ArrayList<>();
         names.forEach((childId, name) -> {
             if (feed.includesChild(childId)) {
-                childService.agenda(childId, today.minusDays(DAYS_BACK), today.plusDays(DAYS_AHEAD)).stream()
+                agendaOrSkip(childId).stream()
                         .filter(i -> feed.types().contains(i.type()))
                         .map(i -> toCalendarItem(i, several ? name : null)).forEach(items::add);
             }
         });
         return new ICalendarWriter(context.zone(), context.clock()::instant).write(feed.name(), items);
+    }
+
+    /**
+     * The child's agenda for the feed. A child whose account fails until someone acts (wrong password, captcha,
+     * module switched off) is left out, so the other children stay current; a temporary failure fails the
+     * rendering, which then falls back to the last good calendar.
+     */
+    private List<AgendaItem> agendaOrSkip(String childId) {
+        LocalDate today = context.today();
+        try {
+            return childService.agenda(childId, today.minusDays(DAYS_BACK), today.plusDays(DAYS_AHEAD));
+        } catch (LibrusException e) {
+            if (SyncService.isTransient(e)) {
+                throw e;
+            }
+            LOG.warnf("Calendar feeds leave out %s: %s", childId, e.getMessage());
+            return List.of();
+        }
     }
 
     static CalendarItem toCalendarItem(AgendaItem item, String childName) {

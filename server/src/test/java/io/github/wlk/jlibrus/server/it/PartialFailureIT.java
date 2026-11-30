@@ -18,6 +18,7 @@ import io.quarkus.test.common.QuarkusTestResource;
 import io.quarkus.test.junit.QuarkusTest;
 import io.quarkus.test.junit.QuarkusTestProfile;
 import io.quarkus.test.junit.TestProfile;
+import io.restassured.RestAssured;
 import jakarta.inject.Inject;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,7 +31,9 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 
@@ -103,6 +106,15 @@ class PartialFailureIT {
                 .body("[0].className", notNullValue())
                 .body("[2].name", equalTo("Zosia"))
                 .body("[2].className", nullValue());
+    }
+
+    @Test
+    void calendarOfAllChildrenStaysCurrentWhileOneAccountIsBroken() {
+        String path = Session.as(cookie).get("/api/feeds").then().statusCode(200).extract().path("[0].path");
+
+        RestAssured.get(path).then().statusCode(200)
+                .body(containsString("BEGIN:VEVENT"))
+                .body(not(containsString("Zosia:")));
     }
 
     @Test
