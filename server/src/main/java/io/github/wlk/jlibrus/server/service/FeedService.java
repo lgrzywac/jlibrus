@@ -36,6 +36,8 @@ public class FeedService {
     private static final Logger LOG = Logger.getLogger(FeedService.class);
     static final int DAYS_BACK = 30;
     static final int DAYS_AHEAD = 180;
+    /** The only failure text a public (token-only) feed request ever sees. */
+    static final String UNAVAILABLE = "Calendar temporarily unavailable";
 
     private final CalendarFeedRepository feeds;
     private final ChildService childService;
@@ -112,7 +114,9 @@ public class FeedService {
         } catch (LibrusException e) {
             String previous = lastGood.get(feed.id());
             if (previous == null) {
-                throw new LibrusException.ServiceUnavailable("Calendar temporarily unavailable: " + e.getMessage(), e);
+                // the feed URL is public (token only): details stay in the log, never in the answer
+                LOG.warnf("Feed %s unavailable: %s", feed.id(), e.getMessage());
+                throw new LibrusException.ServiceUnavailable(UNAVAILABLE, e);
             }
             LOG.warnf("Feed %s served from last good copy: %s", feed.id(), e.getMessage());
             return previous;
@@ -125,7 +129,8 @@ public class FeedService {
                 .filter(child -> feed.includesChild(child.getKey()))
                 .map(child -> source(child.getKey(), child.getValue()))
                 .toList();
-        List<Read> usable = FeedSources.usable(sources).orElseThrow(() -> notDrawn(sources));
+        List<Read> usable = FeedSources.usable(sources)
+                .orElseThrow(() -> new LibrusException.ServiceUnavailable("children failing: " + failing(sources)));
         boolean several = sources.size() > 1;
         List<CalendarItem> items = usable.stream().flatMap(read -> read.items().stream()
                         .filter(i -> feed.types().contains(i.type()))
@@ -145,10 +150,10 @@ public class FeedService {
         }
     }
 
-    private static LibrusException notDrawn(List<Source> sources) {
-        String reasons = sources.stream().filter(Failed.class::isInstance).map(Failed.class::cast)
-                .map(failed -> failed.childId() + ": " + failed.reason()).collect(Collectors.joining("; "));
-        return new LibrusException.ServiceUnavailable(reasons);
+    /** Which children failed, for the server log only (see {@link #renderOrLastGood}). */
+    private static String failing(List<Source> sources) {
+        return sources.stream().filter(Failed.class::isInstance).map(Failed.class::cast)
+                .map(failed -> failed.childId() + " (" + failed.reason() + ")").collect(Collectors.joining(", "));
     }
 
     static CalendarItem toCalendarItem(AgendaItem item, String childName) {

@@ -128,7 +128,9 @@ class PartialFailureIT {
                 .body(Map.of("name", "Tylko Zosia", "types", List.of("EVENT", "HOMEWORK"), "childIds", List.of("1111111u")))
                 .post("/api/feeds").then().statusCode(200).extract().path("path");
 
-        RestAssured.get(path).then().statusCode(503).header("Retry-After", equalTo("300"));
+        RestAssured.get(path).then().statusCode(503).header("Retry-After", equalTo("300"))
+                .body("message", equalTo("Calendar temporarily unavailable"))
+                .body(not(containsString("1111111u")));
     }
 
     @Test
