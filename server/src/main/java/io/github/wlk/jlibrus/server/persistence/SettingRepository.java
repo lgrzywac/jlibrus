@@ -30,4 +30,8 @@ public class SettingRepository {
             s.setString(2, value);
         });
     }
+
+    public void remove(String key) {
+        jdbc.update("DELETE FROM app_setting WHERE setting_key = ?", s -> s.setString(1, key));
+    }
 }

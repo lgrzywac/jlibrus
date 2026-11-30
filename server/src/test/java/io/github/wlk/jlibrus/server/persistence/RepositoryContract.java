@@ -139,6 +139,19 @@ abstract class RepositoryContract {
         assertThat(settings.get("k")).contains("2");
     }
 
+    @Test
+    void settingRemovalIsIdempotent() {
+        SettingRepository settings = new SettingRepository(jdbc());
+        settings.put("gone", "1");
+        settings.put("kept", "2");
+
+        settings.remove("gone");
+        settings.remove("gone");
+
+        assertThat(settings.get("gone")).isEmpty();
+        assertThat(settings.get("kept")).contains("2");
+    }
+
     private static Subscription subscription(String email, Set<Frequency> frequencies, boolean enabled) {
         return new Subscription(UUID.randomUUID().toString(), EmailAddress.parse(email), frequencies,
                 Set.of(EntryType.GRADE, EntryType.EVENT), Set.of(), enabled, T0);
