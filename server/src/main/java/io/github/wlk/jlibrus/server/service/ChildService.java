@@ -79,8 +79,10 @@ public class ChildService {
             return child(id);
         } catch (LibrusException e) {
             LOG.warnf("Cannot read details of %s: %s", id, e.getMessage());
-            return new ChildView(id, children.label(id).orElse(id), null, null);
+        } catch (RuntimeException e) {
+            LOG.errorf(e, "Cannot build details of %s", id);
         }
+        return new ChildView(id, children.label(id).orElse(id), null, null);
     }
 
     public ChildView child(String id) {
